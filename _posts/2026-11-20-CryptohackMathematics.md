@@ -316,15 +316,51 @@ print(pt)
 
 #### No Way Back Home (100pt)
 
-Shamir의 **3-패스(No-Key) 프로토콜**을 재현한 문제다. Alice가 비밀값 $v$ 에 자기 열쇠 $k_A$ 를 곱해 보내고(`vka`), Bob이 그 위에 자기 열쇠 $k_B$ 를 한 번 더 곱해 돌려보내고(`vkakb`), Alice가 $k_A$ 를 역원으로 풀고(`vkb`), 마지막으로 Bob이 $k_B$ 를 풀어 $v$ 를 공유한다 — 사전에 키를 교환할 필요가 없다는 점에서 Diffie–Hellman과 같은 발상이다.
+Shamir의 **3-패스(No-Key) 프로토콜**을 재현한 문제다. Alice가 비밀값 $v$ 에 자기 열쇠 $k_A$ 를 곱해 보내고(`vka`), Bob이 그 위에 자기 열쇠 $k_B$ 를 한 번 더 곱해 돌려보내고(`vkakb`), Alice가 $k_A$ 를 역원으로 풀고(`vkb`), 마지막으로 Bob이 $k_B$ 를 풀어 $v$ 를 공유한다 — 사전에 키를 교환할 필요가 없다는 점에서 Diffie–Hellman과 같은 발상이다. 문제 코드를 그대로 따라가 보면 공개값들이 왜 이런 형태인지 보인다:
 
-문제는 자물쇠를 **곱셈**으로 걸었다는 점이다. 정상적인 Shamir 3-패스는 자물쇠가 거듭제곱(지수)이어야 안전하다 — 상쇄하려면 이산로그를 풀어야 하기 때문이다. 그런데 곱셈 자물쇠는 역원만 있으면 그대로 상쇄된다:
+```python
+# Alice side
+v = (p * randint(1, n)) % n
+# v = p*l (l = randint(1, n))
+# 핵심 성질: n = pq도 p의 배수이므로 mod n으로 줄여도 v는 여전히 p의 배수
+#   → v ≡ 0 (mod p) → v는 mod n에서 역원이 없음 (GCD(v, n) = p)
+
+k_A = randint(1, n)
+while GCD(k_A, n) != 1:       # k_A가 n과 서로소가 될 때까지 다시 뽑음
+    k_A = randint(1, n)        # → mod n에서 역원을 가짐이 보장됨
+
+vka = (v * k_A) % n
+# vka = v*k_A = p*l*k_A (mod n)   ← 공개값 ①
+# Alice가 v에 자물쇠 k_A를 "곱셈"으로 걸어서 보냄
+
+# Bob side
+k_B = randint(1, n)
+while GCD(k_B, n) != 1:   # k_B도 n과 서로소 → mod n에서 역원이 있음
+    k_B = randint(1, n)
+
+vkakb = (vka * k_B) % n
+# vkakb = v*k_A*k_B = p*l*k_A*k_B (mod n)   ← 공개값 ②
+# Bob이 자기 자물쇠 k_B를 하나 더 걸어서 돌려보냄
+
+# Alice side
+vkb = (vkakb * inverse(k_A, n)) % n
+# vkb ≡ v*k_A*k_B * k_A^(-1) ≡ v*k_B = p*l*k_B (mod n)   ← 공개값 ③
+# k_A^(-1)을 곱해서 k_A가 그대로 약분되어 사라짐 — Alice가 자기 자물쇠를 품
+
+# Bob side
+v_s = (vkb * inverse(k_B, n)) % n
+# v_s ≡ v*k_B * k_B^(-1) ≡ v = p*l (mod n)
+# 이번엔 k_B가 약분되어 사라지고 v_s == v. Bob이 Alice의 비밀값 v를 그대로 얻음
+```
+{: file="no_way_back_home_protocol.py" }
+
+문제는 이 자물쇠를 **곱셈**으로 걸었다는 점이다. 정상적인 Shamir 3-패스는 자물쇠가 거듭제곱(지수)이어야 안전하다 — 상쇄하려면 이산로그를 풀어야 하기 때문이다. 그런데 곱셈 자물쇠는 역원만 있으면 그대로 상쇄된다:
 
 $$\frac{vk_A \cdot vk_B}{vk_Ak_B}=v$$
 
 즉 공개된 세 값 `vka`, `vkb`, `vkakb` 만 조합하면 $k_A, k_B$ 를 몰라도 $v$ 를 그대로 복원할 수 있다.
 
-다만 함정이 하나 있다. $v=p\cdot l$ 로 $n=pq$ 의 인수 $p$ 의 배수라서(문제에서 $p,q$ 자체는 이미 공개돼 있어 인수분해는 필요 없다), `vkakb` 역시 $p$ 의 배수라 $\bmod n$ 에서는 역원이 없다. 그래서 상쇄식을 $\bmod n$ 에서 통째로 계산할 수 없고, 역원이 있는 $\bmod q$ 로만 계산한 뒤 CRT로 합쳐야 한다 — $v\equiv 0\pmod p$ 는 이미 알고 있으니, $\bmod q$ 에서 구한 $x\equiv v$ 를 $v=p\cdot t,\ t\equiv x\cdot p^{-1}\pmod q$ 로 되돌린다.
+다만 $v=p\cdot l$ 로 $n=pq$ 의 인수 $p$ 의 배수라서(문제에서 $p,q$ 자체는 이미 공개돼 있어 인수분해는 필요 없다), `vkakb` 역시 $p$ 의 배수라 $\bmod n$ 에서는 역원이 없다. 그래서 상쇄식을 $\bmod n$ 에서 통째로 계산할 수 없고, 역원이 있는 $\bmod q$ 로만 계산한 뒤 CRT로 합쳐야 한다 — $v\equiv 0\pmod p$ 는 이미 알고 있으니, $\bmod q$ 에서 구한 $x\equiv v$ 를 $v=p\cdot t,\ t\equiv x\cdot p^{-1}\pmod q$ 로 되돌린다.
 
 ```python
 from Crypto.Cipher import AES
@@ -340,19 +376,29 @@ c = 'fef29e5ff72f28160027959474fc462e2a9e0b2d84b1508f7bd0e270bc98fac942e1402aa12
 
 print(vka % p, vkb % p, vkakb % p)  # 0 0 0 — 셋 다 p의 배수임을 확인
 
-# 1. mod q에서는 vkakb가 역원을 가지므로 바로 상쇄해서 v를 구함
-x = vka * vkb * inverse(vkakb, q) % q  # x ≡ v (mod q)
+# Step 1. mod q에서 v 구하기
+x = vka * vkb * inverse(vkakb, q) % q
+# x ≡ (v*k_A)(v*k_B) * (v*k_A*k_B)^(-1) ≡ v (mod q)
+# → 분자의 v*k_A*k_B 두 쌍과 분모의 (v*k_A*k_B)^(-1)이 역원 관계로 약분되면서
+#   k_A, k_B가 모두 사라지고 x = v mod q 만 남음
 
-# 2. v ≡ 0 (mod p), v ≡ x (mod q) 를 CRT로 합침 (v = p*t 로 놓고 t만 구하면 됨)
+# Step 2. CRT로 v 복원
+# 조건: v ≡ 0 (mod p), v ≡ x (mod q)
+# v는 p의 배수이므로 v = p*t로 놓으면
+#   p*t ≡ x (mod q)  →  양변에 p^(-1)을 곱해서  t ≡ x * p^(-1) (mod q)
 t = x * inverse(p, q) % q
 v = p * t
+# 0 <= t < q 이므로 0 <= v < pq = n → 원래 v와 정확히 같은 값 (CRT 해가 유일)
 
-# 3. 복원한 v로 AES 키를 만들어 복호화
+# Step 3. 복원한 v로 AES 키를 만들어 복호화
 key = sha256(long_to_bytes(v)).digest()
 flag = unpad(AES.new(key, AES.MODE_ECB).decrypt(bytes.fromhex(c)), 16)
 print(flag)
 ```
 {: file="no_way_back_home.py" }
+
+> 이 프로토콜 구조 자체는 안전할 수 있다 — 자물쇠 연산이 거듭제곱(예: $v^{k_A} \bmod p$)이었다면, $k_A, k_B$ 를 몰라서 상쇄하려면 이산로그를 풀어야 하니 도청자에게는 막혀 있다. 문제가 된 건 순전히 "자물쇠를 곱셈으로 구현했다"는 선택 하나였다 — 곱셈은 나눗셈(역원)으로 바로 상쇄되므로, 비밀값을 가진 적도 없는 도청자가 공개된 중간값 세 개만 조합해서 그대로 복원해낸다.
+{: .prompt-tip }
 
 **Flag**: `crypto{1nv3rt1bl3_k3y_3xch4ng3_pr0t0c0l}`
 
